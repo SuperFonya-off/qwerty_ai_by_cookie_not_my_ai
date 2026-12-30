@@ -782,7 +782,7 @@
                 <span class="text-sm font-semibold text-white">Интерактивный предпросмотр HTML</span>
                 <button id="closePreviewBtn" type="button" class="px-4 py-1.5 rounded-full text-xs bg-white/10 hover:bg-white/20">Закрыть</button>
             </div>
-            <iframe id="previewFrame" sandbox="allow-scripts allow-modals allow-same-origin" class="flex-1 w-full bg-white border-0"></iframe>
+            <iframe id="previewFrame" sandbox="allow-scripts allow-modals" class="flex-1 w-full bg-white border-0"></iframe>
         </div>
     </div>
 
@@ -1288,14 +1288,23 @@
         let inviteCountdownId = null;
         let activeSpeakingBtn = null;
 
+        let lastPgStatsText = '';
+        let lastPgWarmState = null;
+
         const codeSnippets = [];
         const pendingCharts = [];
         const activeChartInstances = [];
 
         const $ = (id) => document.getElementById(id);
 
+        /** Экранирует HTML-спецсимволы (включая кавычки) для безопасной подстановки в текст и атрибуты. */
         function escapeHtml(str) {
-            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
         }
 
         function saveState() {
@@ -2015,14 +2024,20 @@
 
         function updatePgStats() {
             const label = `Шары: ${pg.balls.length} · Снеговики: ${pg.snowmen.length}`;
-            $('pgMiniStats').textContent = label;
-            $('pgModalStats').textContent = label;
-            const badge = pg.warm ? '+6°C' : '-8°C';
-            const cls = pg.warm ? 'bg-amber-500/20 text-amber-200 border-amber-500/35' : 'bg-sky-500/20 text-sky-200 border-sky-500/30';
-            $('pgMiniTempBadge').textContent = badge;
-            $('pgMiniTempBadge').className = `text-[10px] px-1.5 py-0.5 rounded-full border leading-none ${cls}`;
-            $('pgModalTempBadge').textContent = badge;
-            $('pgModalTempBadge').className = `text-[11px] px-2.5 py-0.5 rounded-full border ${cls}`;
+            if (label !== lastPgStatsText) {
+                lastPgStatsText = label;
+                $('pgMiniStats').textContent = label;
+                $('pgModalStats').textContent = label;
+            }
+            if (pg.warm !== lastPgWarmState) {
+                lastPgWarmState = pg.warm;
+                const badge = pg.warm ? '+6°C' : '-8°C';
+                const cls = pg.warm ? 'bg-amber-500/20 text-amber-200 border-amber-500/35' : 'bg-sky-500/20 text-sky-200 border-sky-500/30';
+                $('pgMiniTempBadge').textContent = badge;
+                $('pgMiniTempBadge').className = `text-[10px] px-1.5 py-0.5 rounded-full border leading-none ${cls}`;
+                $('pgModalTempBadge').textContent = badge;
+                $('pgModalTempBadge').className = `text-[11px] px-2.5 py-0.5 rounded-full border ${cls}`;
+            }
         }
 
         function spawnPgBall() {
@@ -2728,7 +2743,7 @@
         });
 
         // =========================================================
-        // ВОССТАНОВЛЕННЫЕ БАЗОВЫЕ ФУНКЦИИ ИНТЕРФЕЙСА, ЧАТА И РЕНДЕРА
+        // БАЗОВЫЕ ФУНКЦИИ ИНТЕРФЕЙСА, ЧАТА И РЕНДЕРА
         // =========================================================
 
         /** Читает файл в формате Data URL (для аватарок и предпросмотра медиа). */
@@ -3205,10 +3220,22 @@
                         canvas.height = Math.max(16, Math.round((video.videoHeight || 360) * scale));
                         const step = Math.max(1 / fps, duration / maxFrames);
                         for (let t = 0; t < duration && frames.length < maxFrames; t += step) {
-                            await new Promise((resSeek) => {
-                                video.onseeked = resSeek;
-                                video.currentTime = Math.min(duration - 0.05, Math.max(0, t));
-                            });
+                            const target = Math.min(Math.max(0, duration - 0.05), Math.max(0, t));
+                            if (Math.abs(video.currentTime - target) >= 0.02) {
+                                await new Promise((resSeek) => {
+                                    let done = false;
+                                    const finish = () => {
+                                        if (!done) {
+                                            done = true;
+                                            clearTimeout(timer);
+                                            resSeek();
+                                        }
+                                    };
+                                    const timer = setTimeout(finish, 1500);
+                                    video.onseeked = finish;
+                                    video.currentTime = target;
+                                });
+                            }
                             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
                             frames.push(canvas.toDataURL('image/jpeg', 0.72).split(',')[1]);
                         }
