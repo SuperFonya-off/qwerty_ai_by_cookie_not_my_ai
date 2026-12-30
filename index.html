@@ -935,17 +935,26 @@
             <!-- ЭКРАН СТАТУСА ПРИВЯЗКИ (если это устройство ещё не привязано или сервер не запущен) -->
             <div id="adminAuthView" class="flex-1 overflow-y-auto space-y-4 pr-1">
                 <div class="p-4 rounded-2xl bg-black/45 border border-white/10 text-xs text-slate-200 space-y-1.5">
-                    <div id="adminAuthStatusTitle" class="font-bold text-white text-sm">Проверка устройства создателя…</div>
-                    <div id="adminAuthStatusDesc" class="text-slate-300 leading-relaxed">Пароли, файлы ключей и проверки IP не используются — сервер автоматически проверяет защищённую HttpOnly-куку этого браузера.</div>
+                    <div id="adminAuthStatusTitle" class="font-bold text-white text-sm">Вход в панель создателя</div>
+                    <div id="adminAuthStatusDesc" class="text-slate-300 leading-relaxed">Введите пароль создателя. После входа устройство запомнится через защищённую HttpOnly-куку.</div>
                 </div>
 
+                <form id="adminPasswordForm" class="p-4 rounded-2xl bg-black/45 border border-white/10 space-y-3">
+                    <label class="block text-xs font-semibold text-slate-300" for="adminPasswordInput">Пароль создателя</label>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input id="adminPasswordInput" type="password" autocomplete="current-password" placeholder="Введите пароль..." class="flex-1 rounded-xl bg-slate-950 border border-white/15 focus:border-indigo-500 px-3.5 py-2.5 text-sm text-white outline-none">
+                        <button id="adminPasswordSubmitBtn" type="submit" class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0">Войти</button>
+                    </div>
+                    <div id="adminPasswordError" class="hidden text-xs text-rose-300"></div>
+                </form>
+
                 <div id="adminAuthHintBox" class="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-400/30 space-y-2 text-xs text-slate-200">
-                    <div class="font-bold text-indigo-200">Как привязать устройство (1 раз):</div>
+                    <div class="font-bold text-indigo-200">Дополнительно: привязка устройства по ссылке</div>
                     <ol id="adminAuthHintSteps" class="list-decimal list-inside space-y-1.5 text-slate-300 leading-relaxed"></ol>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    <button id="adminAuthCheckBtn" type="button" class="px-4 py-2 rounded-full text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white">↻ Проверить статус устройства</button>
+                    <button id="adminAuthCheckBtn" type="button" class="px-4 py-2 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/20 text-white">↻ Проверить статус устройства</button>
                 </div>
 
                 <div class="text-[11px] text-slate-500 border-t border-white/10 pt-3">
@@ -1617,6 +1626,43 @@
         $('closeAdminBtn').onclick = () => closeModal('adminModal');
         $('maintAdminBtn').onclick = () => openAdminModal();
         $('adminAuthCheckBtn').onclick = () => refreshAdminStatus();
+
+        $('adminPasswordForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = $('adminPasswordInput');
+            const errBox = $('adminPasswordError');
+            const password = input.value;
+            errBox.classList.add('hidden');
+            errBox.textContent = '';
+
+            if (!password) {
+                errBox.textContent = 'Введите пароль.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/admin/login', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password })
+                });
+                const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+                if (!res.ok || !data.ok) {
+                    throw new Error(data.error || 'Неверный пароль');
+                }
+                input.value = '';
+                isCreator = true;
+                currentDeviceInfo = data.device || null;
+                updateCreatorHeaderDot();
+                showAdminDashboard(data);
+                showToast('✓ Вход выполнен!');
+            } catch (err) {
+                errBox.textContent = err.message;
+                errBox.classList.remove('hidden');
+            }
+        });
 
         async function refreshAdminStatus() {
             try {
